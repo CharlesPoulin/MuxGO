@@ -1,0 +1,57 @@
+version: "3"
+
+vars:
+  BINARY: muxgo
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo none
+  DATE:
+    sh: date -u +"%Y-%m-%dT%H:%M:%SZ"
+  LDFLAGS: >-
+    -X main.version={{.VERSION}}
+    -X main.commit={{.COMMIT}}
+    -X main.date={{.DATE}}
+
+tasks:
+  default:
+    cmds:
+      - task: build
+
+  fmt:
+    cmds:
+      - gofmt -w cmd/muxgo/*.go
+
+  test:
+    cmds:
+      - go test ./...
+
+  build:
+    deps: [fmt]
+    cmds:
+      - go build -ldflags "{{.LDFLAGS}}" -o bin/{{.BINARY}} ./cmd/muxgo
+
+  run:
+    cmds:
+      - go run -ldflags "{{.LDFLAGS}}" ./cmd/muxgo {{.CLI_ARGS}}
+
+  install:
+    deps: [fmt]
+    cmds:
+      - go install -ldflags "{{.LDFLAGS}}" ./cmd/muxgo
+
+  smoke:
+    deps: [build]
+    cmds:
+      - |
+        tmpdir="$(mktemp -d)"
+        trap 'tmux kill-session -t muxgo-smoke >/dev/null 2>&1 || true; rm -rf "$tmpdir"' EXIT
+        git -C "$tmpdir" init >/dev/null
+        printf 'hello\n' > "$tmpdir/demo.txt"
+        ./bin/{{.BINARY}} --dir "$tmpdir" --session muxgo-smoke --no-attach
+        tmux list-windows -t muxgo-smoke
+        tmux kill-session -t muxgo-smoke
+
+  snapshot:
+    cmds:
+      - go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
